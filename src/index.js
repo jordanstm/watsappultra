@@ -10,17 +10,34 @@ let page = null;
 let browser = null;
 
 /**
- * Inicia o bot e escuta mensagens, mas não responde automaticamente.
- * @param {(event: { sender: string, message: string }) => void} onMessage - Callback chamado ao receber mensagem.
+ * Inicia o bot do WhatsApp Web e escuta mensagens recebidas.
+ * Não envia respostas automáticas, apenas dispara o callback ao receber mensagens.
+ *
+ * @param {(event: { sender: string, message: string }) => void} onMessage - Função chamada quando uma nova mensagem é recebida.
+ * @param {Object} [options] - Configurações opcionais para inicialização do navegador.
+ * @param {boolean|string} [options.headless=false] - Define se o navegador será iniciado em modo invisível. Pode ser `true`, `false` ou `'new'`.
+ * @param {string} [options.userDataDir='./profile'] - Diretório para armazenar dados da sessão do navegador.
+ *
+ * @example
+ * start(({ sender, message }) => {
+ *   console.log(`Mensagem de ${sender}: ${message}`);
+ * }, {
+ *   headless: 'new'
+ * });
  */
-export async function start(onMessage) {
+
+export async function start(onMessage, options = {}) {
+  const {
+    headless = false, // padrão: visível
+    userDataDir = './profile'
+  } = options;
+
   browser = await puppeteer.launch({
-    headless: false,
-    userDataDir: './profile',
+    headless,
+    userDataDir,
     args: ['--no-sandbox'],
     defaultViewport: null
   });
-
   page = await browser.newPage();
   await page.goto('https://web.whatsapp.com');
 

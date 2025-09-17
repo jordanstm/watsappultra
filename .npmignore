@@ -1,3 +1,4 @@
-session/ 
+src/
+build.js
 profile/
-src/dev.js
+session/
