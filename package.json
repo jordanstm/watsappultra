@@ -1,0 +1,16 @@
+{
+  "name": "watsappultra",
+  "version": "1.0.0",
+  "description": "inteface para funções watsapp ",
+  "license": "MIT",
+  "author": "Erick jordan",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "npm test",
+    "start": "node src/dev.js"
+  },
+  "dependencies": {
+    "puppeteer": "^24.19.0"
+  }
+}
