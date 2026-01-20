@@ -32,6 +32,28 @@ start(onMessage, {
   userDataDir: './profile'  // Diretório da sessão
 });
 
+Capturar QRcode
+
+import { start, sendFileTo } from 'watsappultra';
+
+let qrCodeAtual = null;
+
+async function initBotWats() {
+  await start(() => {}, {
+    headless: true,
+    onQrCode: (ref) => {
+      qrCodeAtual = ref;
+      console.log('📸 QR capturado:', ref);
+     
+    }
+  });
+}
+
+function getQrCode() {
+  return qrCodeAtual;
+}
+
+
 
 Apoie o projeto
 Se quiser colaborar com o desenvolvimento:

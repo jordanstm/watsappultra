@@ -50,10 +50,11 @@ export async function listenMessages(page, callback) {
        // await page.waitForTimeout(1000); // aguarda renderização
 
         const mensagem = await page.evaluate(() => {
-          const msgs = document.querySelectorAll('div.selectable-text span');
+          const msgs = document.querySelectorAll('span.selectable-text.copyable-text');
           return msgs.length ? msgs[msgs.length - 1].innerText : null;
         });
 
+      //  console.log(`💬 Última mensagem de ${numero}:`, mensagem);
         await callback({ sender: numero, message: mensagem });
         respondidos.delete(numero);
       }

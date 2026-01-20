@@ -1,18 +1,19 @@
 {
   "name": "watsappultra",
-  "version": "1.0.2",
+  "version": "1.0.7",
   "description": "inteface para funções basicas watsapp ",
   "license": "MIT",
   "author": "Erick jordan",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
-    "test": "npm test",
+    "test": "node src/dev.js",
     "start": "node dist/index.js",
     "build": "node build.js"
   },
   "dependencies": {
-    "puppeteer": "^24.19.0"
+    "puppeteer": "^24.19.0",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "esbuild": "^0.25.10"

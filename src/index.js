@@ -25,35 +25,70 @@ let browser = null;
  *   headless: 'new'
  * });
  */
+ async function testaSeElementoPesquisaExiste(){
+  const elemento = await page.$('div[contenteditable="true"][aria-label="Caixa de texto de pesquisa"]');
+if (elemento) {
+  return true
+} else {
+  return false
+}
+
+ }
 
 export async function start(onMessage, options = {}) {
   const {
-    headless = false, // padrão: visível
-    userDataDir = './profile'
+    headless = false,
+    userDataDir = './profile',
+     onQrCode = () => {}, //  novo callback opcional
+     executablePath // Add optional executablePath
   } = options;
 
-  browser = await puppeteer.launch({
-    headless,
-    userDataDir,
-    args: ['--no-sandbox'],
-    defaultViewport: null
-  });
+  const launchOptions = {
+    headless: headless,
+    args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-blink-features=AutomationControlled',
+      '--window-size=0,0',
+      '--window-position=10000,1'
+    ],
+    defaultViewport: null,
+    userDataDir: './profile'
+  };
+
+  if (executablePath) {
+    launchOptions.executablePath = executablePath;
+  }
+
+  browser = await puppeteer.launch(launchOptions);
+
+
+
   page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => {
+  Object.defineProperty(navigator, 'webdriver', {
+    get: () => false
+  });
+});
   await page.goto('https://web.whatsapp.com');
 
   await restoreSession(page);
 
-  await observeQrCode(page, (ref) => {
-    if (ref?.state === 'connected') {
+   await observeQrCode(page, (event) => {
+    if (event?.state === 'connected') {
       console.log('✅ Sessão conectada!');
-    } else if (typeof ref === 'string') {
-      console.log('🔗 QR Code gerado:', ref);
+    } else if (event?.ref ) {
+    //  console.log('📸 QR Code gerado, envie para o app.' ,event.ref);
+      onQrCode( {status:event.state ,QrCode:event.ref} ); // 👈 envia o QR pro app
     }
   });
 
-  await page.reload({ waitUntil: 'networkidle0' });
+ // await page.reload({ waitUntil: 'networkidle0' });
 
-  await page.waitForSelector('div[contenteditable="true"][aria-label="Caixa de texto de pesquisa"]', { timeout: 0 });
+  if(await testaSeElementoPesquisaExiste()===true){
+     await page.waitForSelector('div[contenteditable="true"][aria-label="Caixa de texto de pesquisa"]', { timeout: 0 });
+  }
+ 
   console.log('📱 WhatsApp Web pronto.');
 
   await saveSession(page);
@@ -64,13 +99,7 @@ export async function start(onMessage, options = {}) {
     }
   });
 
-  page.on('console', msg => {
-    try {
-      console.log(`📦 [browser] ${msg.text()}`);
-    } catch (err) {
-      console.log('⚠️ Erro ao capturar log do navegador:', err);
-    }
-  });
+
 }
 
 /**
@@ -100,13 +129,21 @@ export async function sendFileTo(contact, filePath, messageText) {
  */
 async function saveSession(page) {
   const cookies = await page.cookies();
-  const localStorage = await page.evaluate(() => {
-    let data = {};
-    for (let key in localStorage) {
-      data[key] = localStorage.getItem(key);
-    }
-    return data;
-  });
+
+  let localStorage = {};
+  try {
+    localStorage = await page.evaluate(() => {
+      const data = {};
+      if (typeof localStorage !== 'undefined') {
+        for (let key in localStorage) {
+          data[key] = localStorage.getItem(key);
+        }
+      }
+      return data;
+    });
+  } catch (err) {
+    console.warn('⚠️ Erro ao acessar localStorage:', err.message);
+  }
 
   if (!fs.existsSync('./session')) {
     fs.mkdirSync('./session');

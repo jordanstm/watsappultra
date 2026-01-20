@@ -8,7 +8,7 @@ build({
   outfile: 'dist/index.js',
   format: 'esm',
   minify: true,
-  external: ['puppeteer'] // <- isso evita bundlar o Puppeteer
+  external: ['puppeteer','qrcode'] // <- isso evita bundlar o Puppeteer
 }).then(() => {
   console.log('✅ Build gerado com sucesso!');
 }).catch((err) => {

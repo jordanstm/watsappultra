@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 /**
  * Monitora o QR Code da interface do WhatsApp Web e emite eventos conforme o estado.
  *
@@ -10,12 +11,16 @@
 export async function isSessionActive(page) {
   try {
     await page.waitForSelector('div[contenteditable="true"][aria-label="Caixa de texto de pesquisa"]', {
-      timeout: 0
+      timeout: 5000
     });
     return true;
   } catch {
     return false;
   }
+}
+async function gerarQrBase64(ref) {
+  const base64 = await QRCode.toDataURL(ref);
+  return base64; // já vem com o prefixo data:image/png;base64,...
 }
 
 export async function observeQrCode(page, onChange) {
@@ -24,14 +29,15 @@ export async function observeQrCode(page, onChange) {
   let firstQrSent = false;
 
   // Aguarda o primeiro QR aparecer
- if (!(await isSessionActive(page))) {
-  await page.waitForSelector('[data-ref]', { visible: true, timeout: 60000 });
+ if ((await isSessionActive)===false) {
+  await page.waitForSelector('[data-ref]', { visible: true, timeout: 10000 });
 }
 
   const interval = setInterval(async () => {
     const currentRef = await page.evaluate(() => {
-      const el = document.querySelector('[data-ref]');
-      return el?.getAttribute('data-ref') || null;
+        const el = document.querySelector('[data-ref]');
+        return el ? el.getAttribute('data-ref') : null;
+      
     });
 
     // Primeiro QR gerado
@@ -39,7 +45,8 @@ export async function observeQrCode(page, onChange) {
       qrWasVisible = true;
       lastRef = currentRef;
       firstQrSent = true;
-      onChange({ state: "generated", ref: currentRef });
+      let base64 = await gerarQrBase64(currentRef);
+      onChange({ state: "generated", ref: base64 });
       return;
     }
 
@@ -47,16 +54,17 @@ export async function observeQrCode(page, onChange) {
     if (currentRef && currentRef !== lastRef && qrWasVisible) {
       onChange({ state: "expired" });
       lastRef = currentRef;
-      onChange({ state: "regenerated", ref: currentRef });
+       let base64 = await gerarQrBase64(currentRef);
+      onChange({ state: "regenerated", ref: base64 });
       return;
     }
 
     // QR escaneado
     if (!currentRef && qrWasVisible) {
-      onChange({ state: "connected" });
+      onChange({ state: "connected",ref:null });
       clearInterval(interval);
     }
-  }, 1000);
+  }, 3000);
 
   return () => clearInterval(interval);
 }
