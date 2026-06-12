@@ -26,8 +26,7 @@ export async function sendFile(page, contactName, filePath, messageText = 'Segue
     return;
   }
 
-  await openChat(page, contactName);
-  await page.waitForSelector('div[contenteditable="true"][data-tab]', { visible: true });
+  await page.waitForSelector('[contenteditable="true"][data-tab]', { visible: true });
 
   try {
     await page.waitForSelector('button[title="Anexar"]', { visible: true });
@@ -53,7 +52,7 @@ export async function sendFile(page, contactName, filePath, messageText = 'Segue
   }
 
   try {
-    const fallbackSelector = 'div[contenteditable="true"]:not([data-tab="1"])';
+    const fallbackSelector = '[contenteditable="true"]:not([data-tab="1"])';
     await page.waitForSelector(fallbackSelector, { visible: true, timeout: 3000 });
     await page.type(fallbackSelector, messageText);
     console.log('💬 Mensagem adicionada via fallback.');
@@ -65,18 +64,9 @@ export async function sendFile(page, contactName, filePath, messageText = 'Segue
     await page.waitForSelector('div[role="button"][aria-label="Enviar"]', { visible: true });
     await page.click('div[role="button"][aria-label="Enviar"]');
 
-    const botaoMaisOpcoes = 'button[aria-label="Mais opções"][data-tab="6"]';
-    await page.waitForSelector(botaoMaisOpcoes, { visible: true });
-    await page.click(botaoMaisOpcoes);
-    console.log('📂 Menu da conversa ativa aberto.');
-
-    await page.evaluate(() => {
-      const items = Array.from(document.querySelectorAll('li[role="button"]'));
-      const fecharItem = items.find(item => item.innerText.trim() === 'Fechar conversa');
-      if (fecharItem) fecharItem.click();
-    });
-
-    console.log('↩️ Conversa fechada com sucesso.');
+    // O WhatsApp Web fecha a conversa atual e volta pra lista de chats ao pressionar ESC
+    await page.keyboard.press('Escape');
+    console.log('↩️ Conversa fechada (via Escape).');
     voltarParaListaDeConversas(page);
 
     console.log(`✅ Arquivo enviado para ${contactName}`);
@@ -93,7 +83,7 @@ export async function sendFile(page, contactName, filePath, messageText = 'Segue
  */
 async function voltarParaListaDeConversas(page) {
   try {
-    const searchSelector = 'div[contenteditable="true"][aria-label="Caixa de texto de pesquisa"]';
+    const searchSelector = '#side [contenteditable="true"]';
     await page.waitForSelector(searchSelector, { visible: true, timeout: 60000 });
     await page.click(searchSelector);
     console.log('↩️ Voltou para a lista de conversas.');

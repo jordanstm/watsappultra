@@ -10,10 +10,13 @@ import QRCode from 'qrcode';
  */
 export async function isSessionActive(page) {
   try {
-    await page.waitForSelector('div[contenteditable="true"][aria-label="Caixa de texto de pesquisa"]', {
-      timeout: 5000
+    // Tenta encontrar ou o campo de busca ou a lista de chats (sinais claros de conexão)
+    const active = await page.evaluate(() => {
+        const searchBar = document.querySelector('#side [contenteditable="true"]');
+        const chatList = document.querySelector('#pane-side');
+        return !!(searchBar || chatList);
     });
-    return true;
+    return active;
   } catch {
     return false;
   }
@@ -28,20 +31,46 @@ export async function observeQrCode(page, onChange) {
   let qrWasVisible = false;
   let firstQrSent = false;
 
-  // Aguarda o primeiro QR aparecer
- if ((await isSessionActive)===false) {
-  await page.waitForSelector('[data-ref]', { visible: true, timeout: 10000 });
-}
+  console.log('🔍 [OBSERVER] Iniciando monitoramento de QR Code...');
+  console.log('⏳ [OBSERVER] Aguardando estabilização da sessão (Grace Period)...');
 
+  // Grace Period: Tenta detectar conexão por até 3 segundos antes de assumir que precisa de QR
+  for (let i = 0; i < 3; i++) {
+    const connected = await isSessionActive(page);
+    if (connected) {
+      console.log('✅ [OBSERVER] Sessão detectada no Grace Period. Pulando QR.');
+      onChange({ state: "connected", ref: null });
+      return () => {};
+    }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+
+  // Aguarda o primeiro QR aparecer ou a sessão conectar
   const interval = setInterval(async () => {
-    const currentRef = await page.evaluate(() => {
-        const el = document.querySelector('[data-ref]');
-        return el ? el.getAttribute('data-ref') : null;
-      
-    });
+    let currentRef = null;
+    try {
+      // Verifica se conectou enquanto esperávamos o QR
+      const connected = await isSessionActive(page);
+      if (connected) {
+        console.log('✅ [OBSERVER] Sessão conectada durante o monitoramento.');
+        onChange({ state: "connected", ref: null });
+        clearInterval(interval);
+        return;
+      }
+
+      currentRef = await page.evaluate(() => {
+          const el = document.querySelector('[data-ref]');
+          return el ? el.getAttribute('data-ref') : null;
+      });
+    } catch (e) {
+      console.error('❌ [OBSERVER] Erro ao avaliar página:', e.message);
+      clearInterval(interval);
+      return;
+    }
 
     // Primeiro QR gerado
     if (currentRef && !qrWasVisible) {
+      console.log('📸 [OBSERVER] Novo QR Code detectado.');
       qrWasVisible = true;
       lastRef = currentRef;
       firstQrSent = true;
@@ -52,17 +81,22 @@ export async function observeQrCode(page, onChange) {
 
     // QR expirado e novo gerado
     if (currentRef && currentRef !== lastRef && qrWasVisible) {
+      console.log('🔄 [OBSERVER] QR Code atualizado/regenerado.');
       onChange({ state: "expired" });
       lastRef = currentRef;
-       let base64 = await gerarQrBase64(currentRef);
+      let base64 = await gerarQrBase64(currentRef);
       onChange({ state: "regenerated", ref: base64 });
       return;
     }
 
-    // QR escaneado
+    // QR escaneado (sumiu da tela e a sessão está ativa)
     if (!currentRef && qrWasVisible) {
-      onChange({ state: "connected",ref:null });
-      clearInterval(interval);
+       const connected = await isSessionActive(page);
+       if (connected) {
+           console.log('✅ [OBSERVER] QR Code escaneado com sucesso.');
+           onChange({ state: "connected", ref: null });
+           clearInterval(interval);
+       }
     }
   }, 3000);
 

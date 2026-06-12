@@ -1,47 +1,28 @@
 import puppeteer from 'puppeteer';
 import fs from 'fs';
+import path from 'path';
 import { sendText } from './utils/sendText.js';
 import { sendFile } from './utils/sendFile.js';
 import { openChat } from './utils/openChat.js';
 import { listenMessages } from './utils/listenMessages.js';
 import { observeQrCode } from './utils/exportQrCode.js';
+import { focusLock } from './utils/focusLock.js';
+import { botLog } from './utils/logger.js';
+import { llmClient } from './llm_client.js';
 
-let page = null;
+export let page = null;
 let browser = null;
-
-/**
- * Inicia o bot do WhatsApp Web e escuta mensagens recebidas.
- * Não envia respostas automáticas, apenas dispara o callback ao receber mensagens.
- *
- * @param {(event: { sender: string, message: string }) => void} onMessage - Função chamada quando uma nova mensagem é recebida.
- * @param {Object} [options] - Configurações opcionais para inicialização do navegador.
- * @param {boolean|string} [options.headless=false] - Define se o navegador será iniciado em modo invisível. Pode ser `true`, `false` ou `'new'`.
- * @param {string} [options.userDataDir='./profile'] - Diretório para armazenar dados da sessão do navegador.
- *
- * @example
- * start(({ sender, message }) => {
- *   console.log(`Mensagem de ${sender}: ${message}`);
- * }, {
- *   headless: 'new'
- * });
- */
- async function testaSeElementoPesquisaExiste(){
-  const elemento = await page.$('div[contenteditable="true"][aria-label="Caixa de texto de pesquisa"]');
-if (elemento) {
-  return true
-} else {
-  return false
-}
-
- }
 
 export async function start(onMessage, options = {}) {
   const {
-    headless = false,
+    headless = true,
     userDataDir = './profile',
-     onQrCode = () => {}, //  novo callback opcional
-     executablePath // Add optional executablePath
+    onQrCode = () => { },
+    executablePath
   } = options;
+
+  const defaultChromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  const hasLocalChrome = fs.existsSync(defaultChromePath);
 
   const launchOptions = {
     headless: headless,
@@ -49,77 +30,96 @@ export async function start(onMessage, options = {}) {
       '--no-sandbox',
       '--disable-setuid-sandbox',
       '--disable-blink-features=AutomationControlled',
-      '--window-size=0,0',
-      '--window-position=10000,1'
+      '--window-size=1280,720',
+      // '--disable-gpu', // Removido pois pode causar erro de inicialização em algumas versões
+      '--disable-session-crashed-bubble',
+      '--hide-crash-restore-bubble',
+      '--disable-infobars',
+      '--disable-dev-shm-usage',
+      '--no-first-run'
     ],
     defaultViewport: null,
-    userDataDir: './profile'
+    userDataDir: userDataDir
   };
 
-  if (executablePath) {
-    launchOptions.executablePath = executablePath;
-  }
+  if (executablePath) launchOptions.executablePath = executablePath;
+  else if (hasLocalChrome) launchOptions.executablePath = defaultChromePath;
 
   browser = await puppeteer.launch(launchOptions);
-
-
-
   page = await browser.newPage();
-  await page.evaluateOnNewDocument(() => {
-  Object.defineProperty(navigator, 'webdriver', {
-    get: () => false
-  });
-});
+
+  const downloadPath = path.resolve('./downloads');
+  if (!fs.existsSync(downloadPath)) fs.mkdirSync(downloadPath);
+  
+  const client = await page.target().createCDPSession();
+  await client.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadPath });
+  
+  await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
   await page.goto('https://web.whatsapp.com');
 
-  await restoreSession(page);
+  llmClient.warmup().catch(() => {});
 
-   await observeQrCode(page, (event) => {
-    if (event?.state === 'connected') {
-      console.log('✅ Sessão conectada!');
-    } else if (event?.ref ) {
-    //  console.log('📸 QR Code gerado, envie para o app.' ,event.ref);
-      onQrCode( {status:event.state ,QrCode:event.ref} ); // 👈 envia o QR pro app
-    }
+  observeQrCode(page, (event) => {
+    if (event?.state === 'connected') onQrCode({ status: event.state }); 
+    else if (event?.ref) onQrCode({ status: event.state, QrCode: event.ref }); 
   });
 
- // await page.reload({ waitUntil: 'networkidle0' });
-
-  if(await testaSeElementoPesquisaExiste()===true){
-     await page.waitForSelector('div[contenteditable="true"][aria-label="Caixa de texto de pesquisa"]', { timeout: 0 });
-  }
- 
+  console.log('⏳ Aguardando o carregamento completo da interface do WhatsApp...');
+  await page.waitForSelector('#pane-side', { timeout: 0 });
   console.log('📱 WhatsApp Web pronto.');
 
-  await saveSession(page);
-
   await listenMessages(page, async ({ sender, message }) => {
-    if (onMessage) {
-      await onMessage({ sender, message });
-    }
+    if (onMessage) await onMessage({ sender, message });
   });
+}
 
-
+/**
+ * Verifica dinamicamente se a interface do WhatsApp está pronta para uso imediato.
+ */
+export async function isWhatsAppReady() {
+  if (!page) return false;
+  try {
+    const searchSlc = '#pane-side';
+    const exists = await page.$(searchSlc);
+    return !!exists;
+  } catch (err) {
+    return false;
+  }
 }
 
 /**
  * Envia uma mensagem de texto para um contato.
- * @param {string} contact - Nome ou número do contato.
- * @param {string} text - Texto da mensagem.
  */
 export async function sendTextTo(contact, text) {
+  try {
     await openChat(page, contact);
-  await sendText(page, contact, text);
+    await sendText(page, contact, text);
+  } catch (err) {
+    console.error(`❌ [INDEX] Falha ao enviar texto para ${contact}:`, err.message);
+    throw err; // Repropaga para o chamador (ex: admin_server ou scheduler) tratar
+  }
+}
+
+/**
+ * Abre o chat e digita um espaço invisível para disparar o "digitando..."
+ */
+export async function startTypingTo(contact) {
+  try {
+    await openChat(page, contact);
+    const inputSelector = '[contenteditable="true"][data-tab="10"]';
+    await page.waitForSelector(inputSelector, { visible: true, timeout: 5000 });
+    await page.click(inputSelector);
+    await page.type(inputSelector, '\u200B', { delay: 10 });
+  } catch (err) {
+    console.log(`❌ Erro ao acionar o digitando:`, err.message);
+  }
 }
 
 /**
  * Envia um arquivo para um contato.
- * @param {string} contact - Nome ou número do contato.
- * @param {string} filePath - Caminho do arquivo.
- * @param {string} [messageText] - Mensagem opcional.
  */
 export async function sendFileTo(contact, filePath, messageText) {
-    await openChat(page, contact);
+  await openChat(page, contact);
   await sendFile(page, contact, filePath, messageText);
 }
 
